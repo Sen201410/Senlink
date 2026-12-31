@@ -949,7 +949,7 @@
          就测出 5ms，新加坡节点看着跟连到中南海一样。已删。
          原生约定（MainActivity.NativeBridge 需实现）：
            @JavascriptInterface public void measureLatency(String reqJson, String callbackId)
-         reqJson：{"timeoutMs":3500,"testUrl":"http://www.gstatic.com/generate_204",
+         reqJson：{"timeoutMs":5000,"testUrl":"https://www.gstatic.com/generate_204",
            "node":{"id":"...","name":"...","proto":"vless","host":"...","port":443,
                    "raw":"vless://...","extra":{...}}}
            node 含 uuid/密码，只在本机用，不要打日志。
@@ -971,7 +971,7 @@
          没有原生桥时（浏览器打开原型）返回 null 显示 —，不编数字。 */
       (function () {
         var seq = 0, pending = {};
-        var TEST_URL = "http://www.gstatic.com/generate_204";
+        var TEST_URL = "https://www.gstatic.com/generate_204";
         var METHODS = ["measureLatency", "pingNode", "testNodeLatency", "urlTestNode"];
 
         function nativeMethod() {
@@ -1002,7 +1002,7 @@
         window.__senlinkMeasureLatency = function (node, timeoutMs) {
           var m = nativeMethod();
           if (!m || !node || !node.host || !node.port) return Promise.resolve(null);
-          var timeout = timeoutMs > 0 ? timeoutMs : 3500;
+          var timeout = timeoutMs > 0 ? timeoutMs : 5000;
           return new Promise(function (resolve) {
             var id = "p" + (++seq) + "_" + Date.now();
             var timer = setTimeout(function () {
@@ -1228,7 +1228,7 @@
     });
     if (tags.length < 2) return null;
     return [{ type: "urltest", tag: "proxy", outbounds: tags,
-              url: "http://www.gstatic.com/generate_204", interval: "3m", tolerance: 50 }].concat(outs);
+              url: "https://www.gstatic.com/generate_204", interval: "3m", tolerance: 50 }].concat(outs);
   }
 
   // UI state -> sing-box config JSON string. mode: rule | global | direct
