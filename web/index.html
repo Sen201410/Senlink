@@ -570,14 +570,20 @@
       .logrow time { color: var(--faint); font-variant-numeric: tabular-nums; flex: none; font-size: 12px; padding-top: 2px; }
       .logrow .lv { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; }
       /* 底栏：深色悬浮胶囊，纯图标（无中文标签，aria-label 保留）。选中胶囊是单个常驻元素，
-         只用 transform 跟随横滑进度移动（脚本驱动），不测布局、不重绘阴影 */
+         只用 transform 跟随横滑进度移动（脚本驱动），不测布局、不重绘阴影。
+         整栏可拖：横拖胶囊跟手并带动页面，松手吸附；上下拖整栏跟手，松手弹回。
+         touch-action:none 让拖动不被页面滚动/横滑抢走。 */
       .tabbar { position: absolute; z-index: 20;
         left: calc(24px + var(--inset-l)); right: calc(24px + var(--inset-r));
         bottom: calc(14px + var(--inset-b));
         display: flex; gap: 2px; padding: 5px; border-radius: 999px;
         background: var(--tabbar); border: 1px solid var(--border);
-        box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+        box-shadow: 0 4px 14px rgba(0,0,0,.35);
+        touch-action: none; cursor: grab;
+        user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       .phone.light .tabbar { box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+      .tabbar.dragging { cursor: grabbing; }
+      .tabbar.dragging .tabpill { box-shadow: inset 0 0 0 1px var(--border2); }
       .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
         gap: 0; color: var(--faint); padding: 11px 0; border-radius: 999px; min-height: 48px;
         position: relative; z-index: 1; transition: color .1s ease; }
@@ -1250,6 +1256,7 @@
            移动速度越快胶囊拉伸越多，停下后弹簧回弹到原宽（motion 式） */
         var nav = null, pager = null, pill = null, step = 0, raf = 0, lastX = -1;
         var pillScale = 1, scaleVel = 0, lastT = 0, settleTimer = 0, settleRaf = 0;
+        var drag = null, suppressClickUntil = 0, barY = 0, barSpringRaf = 0;
         var reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
         function applyPill(x) {
           pill.style.transform = 'translate3d(' + x.toFixed(2) + 'px,0,0) scaleX(' + pillScale.toFixed(3) + ')';
@@ -1277,6 +1284,7 @@
         function update() {
           raf = 0;
           if (!pager || !pill || !step) return;
+          if (drag && drag.axis === 'x') return; /* 横拖时胶囊归手指管，含两端橡皮筋过冲 */
           var w = pager.clientWidth;
           if (!w) return;
           var r = pager.scrollLeft / w;
@@ -1307,6 +1315,156 @@
           update();
         }
         function onScroll() { update(); }
+
+        /* 底栏拖动：按住横拖，胶囊跟手、页面按比例同步滚动（pager 的
+           onScroll 会顺带更新选中图标），两端橡皮筋过冲；松手按位置+甩动
+           速度吸附到目标页，弹簧继承手指速度。上下拖则整栏跟手、松手弹回。
+           未超过阈值就松手仍是普通点按，不拦截 click。 */
+        function clampNum(v, a, b) { return v < a ? a : v > b ? b : v; }
+        function tabMax() { return Math.max(0, nav.querySelectorAll('button').length - 1); }
+        function springPagerTo(target, velTabs) {
+          var w = pager.clientWidth;
+          if (!w) return;
+          var dest = target * w;
+          var token = pager._anim = (pager._anim || 0) + 1;
+          if (reduceMotion) {
+            pager.scrollLeft = dest;
+            pager.style.scrollSnapType = '';
+            lastX = -1; update();
+            return;
+          }
+          var pos = pager.scrollLeft, vel = (velTabs || 0) * w, last = performance.now();
+          pager.style.scrollSnapType = 'none';
+          var frame = function (now) {
+            if (pager._anim !== token) return;
+            var dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000));
+            last = now;
+            vel += (190 * (dest - pos) - 25 * vel) * dt;
+            pos += vel * dt;
+            if (Math.abs(dest - pos) < 0.6 && Math.abs(vel) < 14) {
+              pager.scrollLeft = dest;
+              pager.style.scrollSnapType = '';
+              lastX = -1; update();
+              return;
+            }
+            pager.scrollLeft = pos;
+            update();
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+          setTimeout(function () {
+            if (pager._anim === token) {
+              pager._anim++;
+              pager.scrollLeft = dest;
+              pager.style.scrollSnapType = '';
+              lastX = -1; update();
+            }
+          }, 1200);
+        }
+        function springBarBack() {
+          if (reduceMotion || !barY) { barY = 0; nav.style.transform = ''; return; }
+          var vel = 0, last = performance.now();
+          var frame = function (now) {
+            var dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000));
+            last = now;
+            vel += (260 * (0 - barY) - 24 * vel) * dt;
+            barY += vel * dt;
+            if (Math.abs(barY) < 0.4 && Math.abs(vel) < 8) {
+              barY = 0; barSpringRaf = 0; nav.style.transform = '';
+              return;
+            }
+            nav.style.transform = 'translate3d(0,' + barY.toFixed(2) + 'px,0)';
+            barSpringRaf = requestAnimationFrame(frame);
+          };
+          barSpringRaf = requestAnimationFrame(frame);
+        }
+        function endDragListeners() {
+          window.removeEventListener('pointermove', onDragMove);
+          window.removeEventListener('pointerup', onDragUp);
+          window.removeEventListener('pointercancel', onDragCancel);
+        }
+        function onDragDown(e) {
+          if (drag || e.isPrimary === false) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          measure();
+          if (!step || !pager.clientWidth) return;
+          pager._anim = (pager._anim || 0) + 1; /* 抓住底栏先停掉进行中的翻页弹簧 */
+          if (barSpringRaf) { cancelAnimationFrame(barSpringRaf); barSpringRaf = 0; }
+          var ratio = pager.scrollLeft / pager.clientWidth;
+          drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, axis: null, moved: false,
+            ratio0: ratio, ratio: ratio, vel: 0, index: Math.round(ratio),
+            samples: [{ t: performance.now(), r: ratio }] };
+          window.addEventListener('pointermove', onDragMove, { passive: false });
+          window.addEventListener('pointerup', onDragUp);
+          window.addEventListener('pointercancel', onDragCancel);
+        }
+        function onDragMove(e) {
+          if (!drag || e.pointerId !== drag.id) return;
+          if (e.pointerType === 'mouse' && !e.buttons) { finishDrag(true); return; }
+          var dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+          if (!drag.axis) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) return;
+            drag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+            drag.moved = true;
+            nav.classList.add('dragging');
+            try { nav.setPointerCapture(e.pointerId); } catch (err) {}
+            if (drag.axis === 'x') {
+              pager.style.scrollSnapType = 'none';
+              if (settleRaf) { cancelAnimationFrame(settleRaf); settleRaf = 0; }
+              clearTimeout(settleTimer);
+            }
+          }
+          e.preventDefault();
+          if (drag.axis === 'y') {
+            barY = clampNum(dy * 0.6, -140, 28);
+            nav.style.transform = 'translate3d(0,' + barY.toFixed(2) + 'px,0)';
+            return;
+          }
+          var max = tabMax();
+          var raw = drag.ratio0 + dx / step;
+          var clamped = clampNum(raw, 0, max);
+          var display = clamped + (raw - clamped) * 0.32; /* 两端橡皮筋 */
+          var now = performance.now();
+          drag.samples.push({ t: now, r: clamped });
+          while (drag.samples.length > 2 && now - drag.samples[0].t > 90) drag.samples.shift();
+          var first = drag.samples[0];
+          if (now > first.t) drag.vel = (clamped - first.r) / ((now - first.t) / 1000);
+          drag.ratio = clamped;
+          pager.scrollLeft = clamped * pager.clientWidth;
+          if (!reduceMotion) {
+            var pxMs = Math.abs(drag.vel) * step / 1000;
+            pillScale += ((1 + Math.min(0.22, pxMs * 0.3)) - pillScale) * 0.55;
+            scaleVel = 0;
+          }
+          lastX = display * step;
+          lastT = now;
+          applyPill(lastX);
+          var idx = Math.round(clamped);
+          if (idx !== drag.index) {
+            drag.index = idx;
+            try { if (navigator.vibrate) navigator.vibrate(6); } catch (err) {}
+          }
+        }
+        function finishDrag(cancelled) {
+          var d = drag;
+          drag = null;
+          endDragListeners();
+          nav.classList.remove('dragging');
+          if (!d || !d.moved) return; /* 点按：click 照常走 */
+          suppressClickUntil = Date.now() + 350; /* 拖完松手别再触发按钮 click */
+          if (d.axis === 'y') { springBarBack(); return; }
+          var max = tabMax();
+          var vel = cancelled ? 0 : clampNum(d.vel, -4, 4);
+          var target = clampNum(Math.round(d.ratio + vel * 0.16), 0, max);
+          if (vel > 1.4) target = Math.max(target, Math.min(max, Math.floor(d.ratio) + 1));
+          if (vel < -1.4) target = Math.min(target, Math.max(0, Math.ceil(d.ratio) - 1));
+          springPagerTo(target, vel);
+          clearTimeout(settleTimer);
+          settleTimer = setTimeout(settlePill, 90);
+        }
+        function onDragUp(e) { if (drag && e.pointerId === drag.id) finishDrag(false); }
+        function onDragCancel(e) { if (drag && e.pointerId === drag.id) finishDrag(true); }
+
         function syncTheme() {
           var phone = document.querySelector('.phone');
           if (!phone) return;
@@ -1326,6 +1484,21 @@
           pill.setAttribute('aria-hidden', 'true');
           nav.insertBefore(pill, nav.firstChild);
           pager.addEventListener('scroll', onScroll, { passive: true });
+          nav.addEventListener('pointerdown', onDragDown);
+          nav.addEventListener('click', function (e) {
+            if (Date.now() < suppressClickUntil) {
+              suppressClickUntil = 0;
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }, true);
+          nav.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+          nav.addEventListener('dragstart', function (e) { e.preventDefault(); });
+          /* 拖动吸附途中手指按住页面：停弹簧、恢复原生横滑 */
+          pager.addEventListener('pointerdown', function () {
+            pager._anim = (pager._anim || 0) + 1;
+            pager.style.scrollSnapType = '';
+          }, { passive: true });
           window.addEventListener('resize', measure);
           window.addEventListener('orientationchange', measure);
           if (window.ResizeObserver) new ResizeObserver(measure).observe(nav);
