@@ -22,8 +22,8 @@ def rep(old, new):
 
 # 1) toggleConnect: demo setTimeout -> native start/stop, register hook
 rep(
-    'P=()=>{if(w)return;if(m){',
-    'P=()=>{window.__senlinkHook={setConnected:y,setConnecting:E,setSession:M,toast:se,log:Q};if(w)return;if(m){'
+    'P=async()=>{if(w)return;if(m){',
+    'P=async()=>{window.__senlinkHook={setConnected:y,setConnecting:E,setSession:M,toast:se,log:Q};if(w)return;if(m){'
 )
 rep(
     'se("已断开");return}',
@@ -36,10 +36,9 @@ rep(
     'catch(err){E(!1),se("连接失败"),Q("连接失败: "+(err&&err.message||err),"warn")}})()'
 )
 
-# 1b) version strings 1.2 -> 1.0 (fixed release version; SenLink 1.2 appears twice: about + side)
-assert js.count('children:"SenLink 1.2"') == 2
-js = js.replace('children:"SenLink 1.2"', 'children:"SenLink 1.0"')
-rep('className:"verbadge",children:"1.2"', 'className:"verbadge",children:"1.0"')
+# 1b) version strings: export already carries 1.0.1 (about + side + badge)
+assert js.count('children:"SenLink 1.0.1"') == 2, js.count('children:"SenLink 1.0.1"')
+assert js.count('className:"verbadge",children:"1.0.1"') == 1
 
 # 1c) link parser: keep host header / alpn / insecure / obfs-password
 rep('extra:{uuid:vr(c.username),security:p.security||"",network:p.type||"tcp",sni:p.sni||"",path:p.path||"",flow:p.flow||"",fp:p.fp||"",pbk:p.pbk||"",sid:p.sid||""}',
@@ -71,12 +70,10 @@ new_b64 = base64.b64encode(js.encode()).decode()
 html = html[:m.start(1)] + new_b64 + html[m.end(1):]
 
 # 2b) plain-HTML update-check CURRENT overwrites .verbadge; keep it in sync
-assert html.count('var CURRENT = "1.2"') == 1, "CURRENT count"
-html = html.replace('var CURRENT = "1.2"', 'var CURRENT = "1.0"')
+assert html.count('var CURRENT = "1.0.1"') == 1, "CURRENT count"
 
-# 2c) subscription fetch UA version follows fixed 1.0
-html = html.replace('SenLink/1.0.4', 'SenLink/1.0')
-assert html.count('SenLink/1.0 ') == 1, "UA version count"
+# 2c) subscription fetch UA version
+assert html.count('SenLink/1.0.1 ') == 1, "UA version count"
 
 # 3) inject bridge script before bundle script tag
 idx = html.find('<script src="data:application/javascript;base64,')

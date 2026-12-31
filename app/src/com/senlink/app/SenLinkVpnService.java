@@ -78,6 +78,13 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
     private static final String CHANNEL = "senlink-vpn";
 
     private static boolean libboxSetupDone = false;
+    private static volatile SenLinkVpnService instance;
+
+    /** Protect a socket from the TUN (latency core node dials). */
+    static boolean protectFd(int fd) {
+        SenLinkVpnService s = instance;
+        return s != null && s.protect(fd);
+    }
     private CommandServer commandServer;
     private CommandClient commandClient;
     private ParcelFileDescriptor tunFd;
@@ -89,6 +96,7 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
     // ---------- lifecycle ----------
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        instance = this;
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopCore("已断开");
             stopSelf();
@@ -118,6 +126,7 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
     }
 
     @Override public void onDestroy() {
+        if (instance == this) instance = null;
         stopCore(null);
         super.onDestroy();
     }
@@ -179,22 +188,27 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
     }
 
     private void setupLibbox() throws Exception {
+        ensureLibboxSetup(this);
+    }
+
+    static synchronized void ensureLibboxSetup(android.content.Context ctx)
+            throws Exception {
         if (libboxSetupDone) return;
-        File base = getFilesDir();
-        File working = getExternalFilesDir(null);
+        File base = ctx.getFilesDir();
+        File working = ctx.getExternalFilesDir(null);
         if (working == null) working = base;
         SetupOptions options = new SetupOptions();
         options.setBasePath(base.getAbsolutePath());
         options.setWorkingPath(working.getAbsolutePath());
-        options.setTempPath(getCacheDir().getAbsolutePath());
+        options.setTempPath(ctx.getCacheDir().getAbsolutePath());
         options.setFixAndroidStack(true);
         options.setCommandServerListenPort(0);
         options.setCommandServerSecret("");
         options.setLogMaxLines(3000);
         options.setDebug(false);
         options.setCrashReportSource("SenLink");
-        options.setAppVersion("110");
-        options.setAppMarketingVersion("1.0");
+        options.setAppVersion("111");
+        options.setAppMarketingVersion("1.0.1");
         options.setPlatformMetadata("{}");
         Libbox.setup(options);
         libboxSetupDone = true;

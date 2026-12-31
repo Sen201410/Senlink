@@ -137,6 +137,36 @@
   };
 
 
+  // Latency: UI calls SenLinkNative.measureLatency({node,...}); convert the
+  // node to a sing-box outbound here (single source of truth for protocols)
+  // and hand native {timeoutMs,testUrl,outbound}. Unsupported/info nodes
+  // fail immediately instead of reporting a fake number.
+  (function () {
+    var raw = window.SenLinkNative;
+    if (!raw || typeof raw.measureLatency !== "function" || typeof Proxy !== "function") return;
+    window.SenLinkNative = new Proxy(raw, {
+      get: function (target, prop) {
+        if (prop === "measureLatency") {
+          return function (reqJson, callbackId) {
+            try {
+              var req = JSON.parse(reqJson);
+              req.outbound = window.__senlinkOutbound(req.node || {});
+              delete req.node;
+              target.measureLatency(JSON.stringify(req), callbackId);
+            } catch (e) {
+              if (window.__senlinkLatencyResult) {
+                window.__senlinkLatencyResult(callbackId,
+                  JSON.stringify({ ok: false, error: "unsupported" }));
+              }
+            }
+          };
+        }
+        var v = target[prop];
+        return typeof v === "function" ? v.bind(target) : v;
+      }
+    });
+  })();
+
   function applySettings(out, settings) {
     if (settings.tfo) out.tcp_fast_open = true;
     if (settings.udp === false && ["vmess","vless","trojan","shadowsocks"].indexOf(out.type) >= 0) out.network = "tcp";
@@ -353,7 +383,7 @@
 
 // Update check: GitHub Releases latest vs bundled version, banner on newer.
 (function () {
-  var CURRENT = "1.0";
+  var CURRENT = "1.0.1";
   function newer(a, b) {
     var pa = a.replace(/^v/, "").split(".").map(Number), pb = b.split(".").map(Number);
     for (var i = 0; i < Math.max(pa.length, pb.length); i++) {

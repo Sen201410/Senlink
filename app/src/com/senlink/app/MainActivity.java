@@ -233,6 +233,19 @@ public class MainActivity extends Activity {
             });
         }
 
+        // Node latency via temporary sing-box core (see SenLinkLatency).
+        // reqJson carries node credentials; never log it.
+        @JavascriptInterface public void measureLatency(String reqJson,
+                final String callbackId) {
+            SenLinkLatency.submit(MainActivity.this, reqJson, callbackId,
+                (id, json) -> runOnUiThread(() -> {
+                    if (web != null) web.evaluateJavascript(
+                        "window.__senlinkLatencyResult && window.__senlinkLatencyResult("
+                            + JSONObject.quote(id) + ","
+                            + JSONObject.quote(json) + ")", null);
+                }));
+        }
+
         @JavascriptInterface public void stopVpn() {
             Intent intent = new Intent(MainActivity.this, SenLinkVpnService.class);
             intent.setAction(SenLinkVpnService.ACTION_STOP);

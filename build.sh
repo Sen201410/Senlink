@@ -22,7 +22,7 @@ KS_PASS="${SENLINK_KEYSTORE_PASS:-android}"
 LIBBOX="${LIBBOX_DIR:-core/libbox-aar}"
 mkdir -p build/classes build/dex
 javac -encoding UTF-8 -source 17 -target 17 -cp "$AJ:$LIBBOX/classes.jar" -d build/classes \
-  app/src/com/senlink/app/MainActivity.java app/src/com/senlink/app/SenLinkVpnService.java
+  app/src/com/senlink/app/MainActivity.java app/src/com/senlink/app/SenLinkVpnService.java app/src/com/senlink/app/SenLinkLatency.java
 "$BT/d8" --lib "$AJ" --min-api 26 --output build/dex $(find build/classes -name '*.class') "$LIBBOX/classes.jar"
 "$BT/aapt2" compile --dir app/res -o build/res.zip
 "$BT/aapt2" link -o build/unsigned.apk -I "$AJ" --manifest app/AndroidManifest.xml -A app/assets --min-sdk-version 26 --target-sdk-version 34 build/res.zip
