@@ -56,17 +56,12 @@ import io.nekohasekai.libbox.TunOptions;
 import io.nekohasekai.libbox.WIFIState;
 
 /**
- * Native node latency, FlClash/mihomo style: the core itself measures.
- * FlClash hands its resident mihomo core {proxy, url, timeout} and the
- * core dials through that proxy and HEADs https://www.gstatic.com/
- * generate_204 (default test URL, 5s timeout, up to 32 at once).
- * sing-box exposes the same thing via clash_api:
- *   GET /proxies/{tag}/delay?url=...&timeout=...
- * so a batch of nodes goes into one temporary core (no TUN, no inbound)
- * as plain outbounds and each node is measured by that endpoint.
- * HTTPS on purpose: mihomo warns HTTP test URLs get hijacked by some
- * providers and break on repeated requests. Failures never report
- * elapsed time as latency.
+ * Native node latency: batch of nodes -> one temporary sing-box core
+ * (no TUN, one mixed inbound per node routed to that node's outbound),
+ * then plain-HTTP GET of the test URL through each inbound, timed from
+ * dial (incl. node connect + protocol handshake) to the 204 response.
+ * Two attempts share the caller's timeout budget, smaller value wins.
+ * Failures never report elapsed time as latency.
  *
  * The temporary CommandServer is never start()ed: Start() would steal
  * the main VPN core's command.sock. startOrReloadService alone is enough.
@@ -134,9 +129,7 @@ final class SenLinkLatency {
         JSONObject outbound;
         String testUrl;
         long timeoutMs;
-        String tag;
-        int apiPort;
-        String apiSecret;
+        int port;
         volatile Long bestMs;
         volatile boolean done;
         volatile String error;
@@ -148,10 +141,9 @@ final class SenLinkLatency {
             try {
                 JSONObject o = new JSONObject(r.reqJson);
                 JSONObject outbound = o.optJSONObject("outbound");
-                String testUrl = o.optString("testUrl", "https://www.gstatic.com/generate_204");
+                String testUrl = o.optString("testUrl", "http://www.gstatic.com/generate_204");
                 URL u = new URL(testUrl);
-                if (!("https".equals(u.getProtocol()) || "http".equals(u.getProtocol()))
-                        || u.getHost().isEmpty()
+                if (!"http".equals(u.getProtocol()) || u.getHost().isEmpty()
                         || outbound == null || outbound.optString("type").isEmpty()
                         || outbound.optString("server").isEmpty()
                         || outbound.optInt("server_port", 0) <= 0) {
@@ -161,7 +153,7 @@ final class SenLinkLatency {
                 e.req = r;
                 e.outbound = outbound;
                 e.testUrl = testUrl;
-                long t = o.optLong("timeoutMs", 5000);
+                long t = o.optLong("timeoutMs", 3500);
                 e.timeoutMs = Math.max(500, Math.min(10000, t));
                 entries.add(e);
             } catch (Exception ex) {
@@ -190,7 +182,7 @@ final class SenLinkLatency {
             // No server.start(): that listens on command.sock and would
             // steal it from the running VPN core.
             server.startOrReloadService(config, new OverrideOptions());
-            waitApi(entries.get(0).apiPort);
+            waitInbounds(entries);
 
             ExecutorService pool = Executors.newFixedThreadPool(
                     Math.min(entries.size(), MAX_BATCH));
@@ -218,15 +210,17 @@ final class SenLinkLatency {
         }
     }
 
-    /** Clash API listener may lag core start; probe until it accepts. */
-    private static void waitApi(int apiPort) {
-        long deadline = System.currentTimeMillis() + 3000;
-        while (System.currentTimeMillis() < deadline) {
-            try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress("127.0.0.1", apiPort), 200);
-                return;
-            } catch (Exception ex) {
-                try { Thread.sleep(30); } catch (InterruptedException ie) { return; }
+    /** Inbounds may lag core start; probe (untimed) until they accept. */
+    private static void waitInbounds(List<Entry> entries) {
+        long deadline = System.currentTimeMillis() + 1500;
+        for (Entry e : entries) {
+            while (System.currentTimeMillis() < deadline) {
+                try (Socket s = new Socket()) {
+                    s.connect(new InetSocketAddress("127.0.0.1", e.port), 200);
+                    break;
+                } catch (Exception ex) {
+                    try { Thread.sleep(30); } catch (InterruptedException ie) { return; }
+                }
             }
         }
     }
@@ -249,18 +243,24 @@ final class SenLinkLatency {
     }
 
     private static String buildConfig(List<Entry> entries) throws Exception {
+        JSONArray inbounds = new JSONArray();
         JSONArray outbounds = new JSONArray();
-        int apiPort = freePort();
-        String secret = java.util.UUID.randomUUID().toString();
+        JSONArray rules = new JSONArray();
         for (int i = 0; i < entries.size(); i++) {
             Entry e = entries.get(i);
-            e.tag = "node-" + i;
-            e.apiPort = apiPort;
-            e.apiSecret = secret;
+            e.port = freePort();
+            inbounds.put(new JSONObject()
+                    .put("type", "mixed")
+                    .put("tag", "in-" + i)
+                    .put("listen", "127.0.0.1")
+                    .put("listen_port", e.port));
             JSONObject out = new JSONObject(e.outbound.toString());
-            out.put("tag", e.tag);
+            out.put("tag", "node-" + i);
             out.remove("multiplex");
             outbounds.put(out);
+            rules.put(new JSONObject()
+                    .put("inbound", new JSONArray().put("in-" + i))
+                    .put("outbound", "node-" + i));
         }
         outbounds.put(new JSONObject().put("type", "direct").put("tag", "direct"));
         JSONObject config = new JSONObject()
@@ -270,16 +270,14 @@ final class SenLinkLatency {
                                 .put("type", "local").put("tag", "local")))
                         .put("final", "local")
                         .put("strategy", "ipv4_only"))
+                .put("inbounds", inbounds)
                 .put("outbounds", outbounds)
                 .put("route", new JSONObject()
+                        .put("rules", rules)
                         .put("final", "direct")
                         .put("auto_detect_interface", true)
                         .put("default_domain_resolver",
-                                new JSONObject().put("server", "local")))
-                .put("experimental", new JSONObject()
-                        .put("clash_api", new JSONObject()
-                                .put("external_controller", "127.0.0.1:" + apiPort)
-                                .put("secret", secret)));
+                                new JSONObject().put("server", "local")));
         return config.toString();
     }
 
@@ -291,53 +289,64 @@ final class SenLinkLatency {
     }
 
     private static void measure(Entry e) {
-        try {
-            long delay = clashDelay(e);
-            if (delay > 0) e.bestMs = delay;
-        } catch (Exception ignored) {
-            // failure: never turn elapsed time into a latency value
+        long deadline = System.currentTimeMillis() + e.timeoutMs;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining < 200) break;
+            long t0 = System.nanoTime();
+            try {
+                int status = httpGetViaProxy(e.port, e.testUrl, (int) remaining);
+                long elapsed = Math.max(1,
+                        Math.round((System.nanoTime() - t0) / 1_000_000.0));
+                if (status == 204 && (e.bestMs == null || elapsed < e.bestMs)) {
+                    e.bestMs = elapsed;
+                }
+            } catch (Exception ignored) {
+                // failure: never turn elapsed time into a latency value
+            }
         }
         e.done = true;
     }
 
-    /**
-     * Clash API delay test, same call FlClash makes into mihomo:
-     * core dials through the named outbound and HEADs the test URL.
-     * Returns {"delay": ms} on success, 503 on failure.
-     */
-    private static long clashDelay(Entry e) throws Exception {
-        String path = "/proxies/" + e.tag + "/delay?url="
-                + java.net.URLEncoder.encode(e.testUrl, "UTF-8")
-                + "&timeout=" + e.timeoutMs;
-        String request = "GET " + path + " HTTP/1.1\r\n"
-                + "Host: 127.0.0.1:" + e.apiPort + "\r\n"
-                + "Authorization: Bearer " + e.apiSecret + "\r\n"
+    /** Raw socket HTTP through the mixed inbound; avoids cleartext policy. */
+    private static int httpGetViaProxy(int proxyPort, String testUrl, int timeoutMs)
+            throws Exception {
+        URL u = new URL(testUrl);
+        String host = u.getHost();
+        int port = u.getPort() > 0 ? u.getPort() : 80;
+        String hostHeader = port == 80 ? host : host + ":" + port;
+        String request = "GET " + testUrl + " HTTP/1.1\r\n"
+                + "Host: " + hostHeader + "\r\n"
+                + "User-Agent: SenLink/1.0.1\r\n"
                 + "Connection: close\r\n\r\n";
-        int socketTimeout = (int) e.timeoutMs + 2000;
+        long deadline = System.currentTimeMillis() + timeoutMs;
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", e.apiPort), 2000);
-            socket.setSoTimeout(socketTimeout);
+            socket.connect(new InetSocketAddress("127.0.0.1", proxyPort),
+                    Math.max(1, timeoutMs));
             OutputStream out = socket.getOutputStream();
             out.write(request.getBytes(StandardCharsets.UTF_8));
             out.flush();
             InputStream in = new BufferedInputStream(socket.getInputStream());
-            StringBuilder resp = new StringBuilder();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0 && resp.length() < 16384) {
-                resp.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+            StringBuilder head = new StringBuilder();
+            int matched = 0;
+            while (head.length() < 8192) {
+                long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0) throw new java.io.IOException("timeout");
+                socket.setSoTimeout((int) Math.max(1, remain));
+                int b = in.read();
+                if (b < 0) break;
+                head.append((char) b);
+                // stop at end of response headers
+                if ((matched == 0 || matched == 2) && b == '\r') matched++;
+                else if ((matched == 1 || matched == 3) && b == '\n') {
+                    matched++;
+                    if (matched == 4) break;
+                } else matched = 0;
             }
-            String body = resp.toString();
-            int split = body.indexOf("\r\n\r\n");
-            if (split < 0) throw new java.io.IOException("bad response");
-            String head = body.substring(0, split);
-            if (!head.startsWith("HTTP/1.1 200") && !head.startsWith("HTTP/1.0 200")) {
-                throw new java.io.IOException("delay test failed");
-            }
-            JSONObject o = new JSONObject(body.substring(split + 4).trim());
-            long delay = o.optLong("delay", 0);
-            if (delay <= 0) throw new java.io.IOException("no delay");
-            return delay;
+            String first = head.toString().split("\r\n", 2)[0];
+            String[] parts = first.split(" ");
+            if (parts.length < 2) throw new java.io.IOException("bad response");
+            return Integer.parseInt(parts[1]);
         }
     }
 

@@ -197,7 +197,7 @@
     });
     if (tags.length < 2) return null;
     return [{ type: "urltest", tag: "proxy", outbounds: tags,
-              url: "https://www.gstatic.com/generate_204", interval: "3m", tolerance: 50 }].concat(outs);
+              url: "http://www.gstatic.com/generate_204", interval: "3m", tolerance: 50 }].concat(outs);
   }
 
   // UI state -> sing-box config JSON string. mode: rule | global | direct
