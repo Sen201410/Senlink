@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- connecting S-curve between two nodes, inside adaptive-icon safe zone -->
+    <path
+        android:pathData="M38,70 C38,52 70,56 70,38"
+        android:strokeWidth="9"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"/>
+    <path
+        android:pathData="M38,61 a9,9 0 1,0 0.01,0 Z"
+        android:fillColor="#FFFFFF"/>
+    <path
+        android:pathData="M70,29 a9,9 0 1,0 0.01,0 Z"
+        android:fillColor="#64FFDA"/>
+    <path
+        android:pathData="M38,66.5 a3.5,3.5 0 1,0 0.01,0 Z"
+        android:fillColor="#3949AB"/>
+    <path
+        android:pathData="M70,34.5 a3.5,3.5 0 1,0 0.01,0 Z"
+        android:fillColor="#3949AB"/>
+</vector>
