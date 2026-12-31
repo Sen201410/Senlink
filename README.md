@@ -1,7 +1,5 @@
 # SenLink
 
-自己用的代理 app，安卓的。
-
 界面就一个 HTML，套 WebView。内核 sing-box。
 
 ## 下载
