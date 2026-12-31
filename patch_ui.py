@@ -38,8 +38,8 @@ rep(
 
 # 1b) version strings 1.2 -> 2.4 (SenLink 1.2 appears twice: about + side)
 assert js.count('children:"SenLink 1.2"') == 2
-js = js.replace('children:"SenLink 1.2"', 'children:"SenLink 1.0.3"')
-rep('className:"verbadge",children:"1.2"', 'className:"verbadge",children:"1.0.3"')
+js = js.replace('children:"SenLink 1.2"', 'children:"SenLink 1.0.4"')
+rep('className:"verbadge",children:"1.2"', 'className:"verbadge",children:"1.0.4"')
 
 # 1c) link parser: keep host header / alpn / insecure / obfs-password
 rep('extra:{uuid:vr(c.username),security:p.security||"",network:p.type||"tcp",sni:p.sni||"",path:p.path||"",flow:p.flow||"",fp:p.fp||"",pbk:p.pbk||"",sid:p.sid||""}',
@@ -72,7 +72,7 @@ html = html[:m.start(1)] + new_b64 + html[m.end(1):]
 
 # 2b) plain-HTML update-check CURRENT overwrites .verbadge; keep it in sync
 assert html.count('var CURRENT = "1.2"') == 1, "CURRENT count"
-html = html.replace('var CURRENT = "1.2"', 'var CURRENT = "1.0.3"')
+html = html.replace('var CURRENT = "1.2"', 'var CURRENT = "1.0.4"')
 
 # 3) inject bridge script before bundle script tag
 idx = html.find('<script src="data:application/javascript;base64,')

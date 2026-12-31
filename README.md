@@ -6,7 +6,7 @@
 
 ## 下载
 
-- APK：`releases/SenLink-1.0.apk`（arm64-v8a，minSdk 26 / targetSdk 34）
+- APK：`releases/SenLink-1.0.4.apk`（arm64-v8a，minSdk 26 / targetSdk 34）
 - 校验和：`releases/SHA256SUMS.txt`
 
 ## 功能（界面层）

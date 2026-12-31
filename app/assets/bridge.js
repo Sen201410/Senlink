@@ -348,7 +348,7 @@
 
 // Update check: GitHub Releases latest vs bundled version, banner on newer.
 (function () {
-  var CURRENT = "1.0.3";
+  var CURRENT = "1.0.4";
   function newer(a, b) {
     var pa = a.replace(/^v/, "").split(".").map(Number), pb = b.split(".").map(Number);
     for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
