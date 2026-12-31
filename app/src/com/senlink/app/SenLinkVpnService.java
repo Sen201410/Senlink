@@ -193,7 +193,7 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
         options.setLogMaxLines(3000);
         options.setDebug(false);
         options.setCrashReportSource("SenLink");
-        options.setAppVersion("108");
+        options.setAppVersion("109");
         options.setAppMarketingVersion("1.0");
         options.setPlatformMetadata("{}");
         Libbox.setup(options);
