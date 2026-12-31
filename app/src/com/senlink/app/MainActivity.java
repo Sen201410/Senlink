@@ -97,11 +97,26 @@ public class MainActivity extends Activity {
         });
 
         setContentView(web);
-        boolean night = (getResources().getConfiguration().uiMode
+        applyTheme(isSystemLight());
+        web.loadUrl("file:///android_asset/index.html?systemTheme="
+            + (isSystemLight() ? "light" : "dark"));
+    }
+
+    private boolean isSystemLight() {
+        return (getResources().getConfiguration().uiMode
             & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-            == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        applyTheme(!night);
-        web.loadUrl("file:///android_asset/index.html");
+            != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @Override public void onConfigurationChanged(
+            android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean light = (newConfig.uiMode
+            & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if (web != null) web.evaluateJavascript(
+            "window.__senlinkSetSystemTheme && window.__senlinkSetSystemTheme('"
+                + (light ? "light" : "dark") + "')", null);
     }
 
     private void saveDataUri(String url, String name, String mimeType) {
@@ -181,6 +196,12 @@ public class MainActivity extends Activity {
 
     public class NativeBridge {
         @JavascriptInterface public void setTheme(boolean light) { applyTheme(light); }
+        @JavascriptInterface public boolean isSystemLight() {
+            return MainActivity.this.isSystemLight();
+        }
+        @JavascriptInterface public String getSystemTheme() {
+            return MainActivity.this.isSystemLight() ? "light" : "dark";
+        }
         @JavascriptInterface public void startVpn(String config, String name) {
             runOnUiThread(() -> {
                 Intent prepare = VpnService.prepare(MainActivity.this);
