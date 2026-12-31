@@ -22,21 +22,7 @@ vmess / vless / trojan / ss / hysteria2 / tuic。
 
 订阅存手机本地。仓库里没节点，没订阅。
 
-## 打包
 
-要 libbox.aar，自己编。Go 1.26 + NDK r28，gomobile 编 sing-box 的 libbox，只编 arm64。tags: with_gvisor, with_quic, with_utls, with_clash_api。ldflags 加 `-checklinkname=0`，不加过不了。
-
-编完解到 `core/libbox-aar/`。
-
-再装 JDK 17、build-tools 34、platform 34。
-
-```bash
-bash build.sh
-```
-
-没 Gradle，纯 javac + d8 + aapt2 手搓的。
-
-签名第一次自动生成 debug 的。发别人换自己的，别提交。
 
 ## 其他
 
