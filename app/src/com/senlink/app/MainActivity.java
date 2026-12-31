@@ -98,8 +98,9 @@ public class MainActivity extends Activity {
 
         setContentView(web);
         applyTheme(isSystemLight());
-        web.loadUrl("file:///android_asset/index.html?systemTheme="
-            + (isSystemLight() ? "light" : "dark"));
+        // No query string: file:// localStorage origin must stay identical
+        // across versions or subscriptions vanish. Theme via bridge getter.
+        web.loadUrl("file:///android_asset/index.html");
     }
 
     private boolean isSystemLight() {
@@ -198,6 +199,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setTheme(boolean light) { applyTheme(light); }
         @JavascriptInterface public boolean isSystemLight() {
             return MainActivity.this.isSystemLight();
+        }
+        @JavascriptInterface public void saveState(String json) {
+            getSharedPreferences("senlink_state", MODE_PRIVATE).edit()
+                .putString("senlink-v3", json).apply();
+        }
+        @JavascriptInterface public String loadState() {
+            return getSharedPreferences("senlink_state", MODE_PRIVATE)
+                .getString("senlink-v3", null);
+        }
+        @JavascriptInterface public void clearState() {
+            getSharedPreferences("senlink_state", MODE_PRIVATE).edit()
+                .remove("senlink-v3").apply();
         }
         @JavascriptInterface public String getSystemTheme() {
             return MainActivity.this.isSystemLight() ? "light" : "dark";

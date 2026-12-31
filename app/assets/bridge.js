@@ -3,6 +3,42 @@
 (function () {
   "use strict";
 
+  // Storage guard: mirror senlink-v3 to native SharedPreferences so a
+  // WebView origin change / storage wipe can never lose subscriptions.
+  // Empty-subs writes never overwrite a non-empty native backup;
+  // explicit clear-all (removeItem) clears the backup too.
+  (function () {
+    try {
+      var KEY = "senlink-v3";
+      function subsOf(raw) {
+        try { var o = JSON.parse(raw || "null"); return o && Array.isArray(o.subs) ? o.subs.length : 0; }
+        catch (e) { return 0; }
+      }
+      var native = window.SenLinkNative;
+      if (!native || !native.loadState) return;
+      var local = null;
+      try { local = localStorage.getItem(KEY); } catch (e) {}
+      var backup = null;
+      try { backup = native.loadState(); } catch (e) {}
+      if (subsOf(local) === 0 && subsOf(backup) > 0) {
+        try { localStorage.setItem(KEY, backup); } catch (e) {}
+      } else if (subsOf(local) > 0 && subsOf(backup) === 0) {
+        try { native.saveState(local); } catch (e) {}
+      }
+      var origSet = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = function (k, v) {
+        origSet(k, v);
+        if (k === KEY && subsOf(v) > 0) { try { native.saveState(v); } catch (e) {} }
+      };
+      var origRemove = localStorage.removeItem.bind(localStorage);
+      localStorage.removeItem = function (k) {
+        origRemove(k);
+        if (k === KEY && native.clearState) { try { native.clearState(); } catch (e) {} }
+      };
+    } catch (e) {}
+  })();
+
+
   function tlsOf(node, extra) {
     var tls = { enabled: true, server_name: extra.sni || node.host };
     if (extra.fp) tls.utls = { enabled: true, fingerprint: extra.fp };
@@ -312,7 +348,7 @@
 
 // Update check: GitHub Releases latest vs bundled version, banner on newer.
 (function () {
-  var CURRENT = "1.0.1";
+  var CURRENT = "1.0.3";
   function newer(a, b) {
     var pa = a.replace(/^v/, "").split(".").map(Number), pb = b.split(".").map(Number);
     for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
