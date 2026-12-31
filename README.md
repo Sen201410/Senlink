@@ -4,6 +4,11 @@
 
 > 连接走真实 VPN：界面把选中节点/模式/规则生成 sing-box 配置，经 JS 桥传给原生层，libbox 起 tun 入站。仓库不含任何订阅、节点或账号信息，也不含 libbox.aar 本体（需按下方步骤自编译）。
 
+## 下载
+
+- APK：`releases/SenLink-1.0.apk`（arm64-v8a，minSdk 26 / targetSdk 34）
+- 校验和：`releases/SHA256SUMS.txt`
+
 ## 功能（界面层）
 
 - 主页：大圆连接钮（真实 VPN 连接 / 断开，首次弹系统 VPN 授权）、速率卡片与曲线（内核实时流量）、订阅卡、规则 / 全局 / 直连模式切换
