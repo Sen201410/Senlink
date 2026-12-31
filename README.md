@@ -6,7 +6,8 @@
 
 ## 下载
 
-- APK：`releases/SenLink-1.0.4.apk`（arm64-v8a，minSdk 26 / targetSdk 34）
+- APK：`releases/SenLink-1.0.apk`（版本定版 1.0，内部 versionCode 105；arm64-v8a，minSdk 26 / targetSdk 34）
+- 说明：后续修 bug 不升显示版本号，仍为 1.0，仅内部 versionCode 递增以便覆盖升级。本包含订阅链接原生拉取（绕开 WebView 跨域，证书按系统校验）与局域网端口输入框布局修复。
 - 校验和：`releases/SHA256SUMS.txt`
 
 ## 功能（界面层）
@@ -67,9 +68,9 @@ bash build.sh
 
 ## 说明与限制
 
-- 仅 arm64-v8a；规则模式首次连接会下载 geosite-cn / geoip-cn 规则集（jsDelivr）。
+- 仅 arm64-v8a；geosite-cn / geoip-cn 规则集已打包进 APK 本地加载。
 - sing-box 为 GPLv3-or-later，链接 libbox 的分发需遵守其许可。
-- 订阅链接直拉受目标服务器与 CORS 影响，失败时可用粘贴 / 文件导入。
+- 订阅链接在 App 内走原生 HTTP 拉取（带 clash UA，证书按系统校验、不信任自签证书）；证书有问题或拉取失败时可用粘贴 / 文件导入。浏览器直接打开界面时仍受 CORS 影响。
 - 延迟测速是 HTTPS 探测估算，不代表节点真实延迟。
 - 本项目仅供学习界面设计与 WebView 打包，勿用于任何违规用途；使用自己的订阅时请遵守当地法律法规与服务条款。
 

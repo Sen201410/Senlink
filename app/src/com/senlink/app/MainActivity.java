@@ -26,9 +26,14 @@ import android.graphics.Color;
 import android.view.View;
 import android.view.Window;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.Charset;
 
 public class MainActivity extends Activity {
     private WebView web;
@@ -232,6 +237,97 @@ public class MainActivity extends Activity {
             Intent intent = new Intent(MainActivity.this, SenLinkVpnService.class);
             intent.setAction(SenLinkVpnService.ACTION_STOP);
             startService(intent);
+        }
+
+
+        // Subscription fetch via native HTTP: bypasses WebView CORS.
+        // System certificate validation stays on (no trust-all / hostname
+        // bypass) because subscription URLs carry tokens.
+        @JavascriptInterface public void fetchUrl(final String url,
+                final String userAgent, final String callbackId) {
+            new Thread(() -> {
+                JSONObject result = new JSONObject();
+                try {
+                    String current = url;
+                    HttpURLConnection conn = null;
+                    int status = 0;
+                    for (int hop = 0; hop < 6; hop++) {
+                        URL u = new URL(current);
+                        String proto = u.getProtocol();
+                        if (!"http".equals(proto) && !"https".equals(proto))
+                            throw new IllegalArgumentException("only http/https");
+                        conn = (HttpURLConnection) u.openConnection();
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(15000);
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestMethod("GET");
+                        if (userAgent != null && !userAgent.isEmpty())
+                            conn.setRequestProperty("User-Agent", userAgent);
+                        conn.setRequestProperty("Accept", "*/*");
+                        status = conn.getResponseCode();
+                        if (status >= 300 && status < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty())
+                                throw new java.io.IOException("redirect without Location");
+                            current = new URL(u, loc).toString();
+                            if (hop == 5) throw new java.io.IOException("too many redirects");
+                            continue;
+                        }
+                        break;
+                    }
+                    InputStream in = status >= 400 ? conn.getErrorStream()
+                        : conn.getInputStream();
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    if (in != null) {
+                        byte[] chunk = new byte[16384];
+                        int n;
+                        while ((n = in.read(chunk)) != -1) {
+                            buf.write(chunk, 0, n);
+                            if (buf.size() > 10 * 1024 * 1024)
+                                throw new java.io.IOException("response too large");
+                        }
+                        in.close();
+                    }
+                    String charset = "UTF-8";
+                    String ctype = conn.getContentType();
+                    if (ctype != null) {
+                        for (String part : ctype.split(";")) {
+                            part = part.trim();
+                            if (part.toLowerCase().startsWith("charset=")) {
+                                String cs = part.substring(8).replace("\"", "").trim();
+                                try { charset = Charset.forName(cs).name(); }
+                                catch (Exception ignored) { }
+                            }
+                        }
+                    }
+                    JSONObject headers = new JSONObject();
+                    String userinfo = conn.getHeaderField("subscription-userinfo");
+                    if (userinfo != null) headers.put("subscription-userinfo", userinfo);
+                    String disposition = conn.getHeaderField("content-disposition");
+                    if (disposition != null) headers.put("content-disposition", disposition);
+                    conn.disconnect();
+                    result.put("ok", status >= 200 && status < 300);
+                    result.put("status", status);
+                    result.put("body", new String(buf.toByteArray(), charset));
+                    result.put("headers", headers);
+                    if (status < 200 || status >= 300)
+                        result.put("error", "HTTP " + status);
+                } catch (Exception e) {
+                    try {
+                        result.put("ok", false);
+                        result.put("error", e.getClass().getSimpleName() + ": "
+                            + String.valueOf(e.getMessage()));
+                    } catch (Exception ignored) { }
+                }
+                final String json = result.toString();
+                runOnUiThread(() -> {
+                    if (web != null) web.evaluateJavascript(
+                        "window.__senlinkFetchResult && window.__senlinkFetchResult("
+                            + JSONObject.quote(callbackId) + ","
+                            + JSONObject.quote(json) + ")", null);
+                });
+            }).start();
         }
 
         @JavascriptInterface public void saveBase64(String name, String mimeType, String b64) {
