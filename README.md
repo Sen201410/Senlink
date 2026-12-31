@@ -1,62 +1,51 @@
 # SenLink
+
+自己用的代理 app，安卓的。
+
+界面就一个 HTML，套 WebView。内核 sing-box。
+
 ## 下载
 
-APK 在 `releases/senlink.apk`，也可以去 Releases 页下。版本一直叫 1.0，修 bug 只涨内部的 versionCode（现在 108），这样能直接覆盖安装。只支持 arm64，系统要 Android 8 以上。
+Releases 里下 senlink.apk，或者 `releases/senlink.apk`。
 
-校验和在 `releases/SHA256SUMS.txt`。
+版本一直 1.0。修 bug 不改版本号，能覆盖装。
 
-## 目录
+arm64 only，安卓 8+。
 
-```
-senlink/
-├── web/index.html        界面单文件，桥脚本已经注入
-├── app/
-│   ├── AndroidManifest.xml
-│   ├── assets/index.html 打进 APK 的那份，和 web/index.html 一样
-│   ├── assets/bridge.js  节点转 sing-box 配置，状态回传界面
-│   ├── res/              图标
-│   └── src/com/senlink/app/
-│       ├── MainActivity.java       WebView 壳、JS 桥、VPN 授权
-│       └── SenLinkVpnService.java  VpnService 和 libbox 对接
-├── patch_ui.py           新界面导出后跑这个，把桥接回去
-├── build.sh              打包脚本，不用 Gradle
-├── LICENSE
-└── README.md
-```
+## 用
 
-`web/index.html` 直接用浏览器打开也能看。订阅数据存在本地存储里，换浏览器或者重装就得重新导入。
+贴订阅链接导入。Clash、sing-box、单节点都行。
 
-## 自己打包
+vmess / vless / trojan / ss / hysteria2 / tuic。
 
-链路很土：javac、d8、aapt2、zipalign、apksigner，一步步来。
+规则、全局、直连，三个模式。
 
-先准备这几样：
+订阅存手机本地。仓库里没节点，没订阅。
 
-- libbox.aar。拿 Go 1.26、Android NDK r28 和 SagerNet 的 gomobile fork 编译 sing-box 的 `experimental/libbox`，只编 arm64。tags 用 with_gvisor、with_quic、with_utls、with_clash_api、http2legacy、badlinkname、tfogo_checklinkname0，ldflags 里要加 `-checklinkname=0`，不加编不过。编完解压到 `core/libbox-aar/`，里面要有 classes.jar 和 jni/arm64-v8a/libbox.so。
-- JDK 17
-- Android SDK 的 build-tools 34.0.0 和 platform android-34。可以用 `ANDROID_HOME` 指定位置，也可以把 `sdk/` 直接放在仓库根目录。
-- zip 命令
+## 打包
 
-然后：
+要 libbox.aar，自己编。Go 1.26 + NDK r28，gomobile 编 sing-box 的 libbox，只编 arm64。tags: with_gvisor, with_quic, with_utls, with_clash_api。ldflags 加 `-checklinkname=0`，不加过不了。
+
+编完解到 `core/libbox-aar/`。
+
+再装 JDK 17、build-tools 34、platform 34。
 
 ```bash
 bash build.sh
 ```
 
-出来的是 `senlink.apk`，包名 `com.senlink.app`，大概 20MB。
+没 Gradle，纯 javac + d8 + aapt2 手搓的。
 
-签名第一次跑会自动生成一个 debug keystore。真要发给别人用，换自己的 keystore，自己收好，别提交进仓库。签名换了就没法覆盖升级旧包。
+签名第一次自动生成 debug 的。发别人换自己的，别提交。
 
-## 几个要注意的
+## 其他
 
-只编了 arm64，别的架构装不了。geosite-cn 和 geoip-cn 规则集打包在 APK 里，本地加载，不用联网下。
+规则集打包在 apk 里，不用联网下。
 
-sing-box 是 GPLv3-or-later，带 libbox 分发的话得守它的许可。
+订阅走原生 HTTP 拉，自签证书过不了。拉不动就粘贴导入。
 
-订阅链接在 App 里走原生 HTTP 拉，带 clash 的 UA。证书按系统校验，自签证书过不了。拉不下来就粘贴内容或者选文件导入。用浏览器开界面时还是会碰到跨域问题。
-
-这东西就是自己写着玩、学界面的。拿自己的订阅用，规矩自己看着办。
+sing-box 是 GPL，带 libbox 分发注意许可。
 
 ## 许可
 
-[MIT](LICENSE) © Sen201410
+MIT © Sen201410
