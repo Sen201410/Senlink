@@ -1,26 +1,9 @@
 # SenLink
-
-自己用的安卓代理客户端。界面是单个 HTML 文件，套了个 WebView 壳，底下跑 sing-box 内核（libbox），走 Android 的 VpnService。
-
-仓库里没有订阅，也没有节点。libbox.aar 也没放进来，要自己编译，下面写了怎么弄。
-
 ## 下载
 
 APK 在 `releases/senlink.apk`，也可以去 Releases 页下。版本一直叫 1.0，修 bug 只涨内部的 versionCode（现在 108），这样能直接覆盖安装。只支持 arm64，系统要 Android 8 以上。
 
 校验和在 `releases/SHA256SUMS.txt`。
-
-## 能干什么
-
-主页一个大按钮连/断，第一次会弹系统的 VPN 授权。速率和曲线是内核报的真实流量。模式有规则、全局、直连，切换在订阅卡上面。
-
-订阅可以贴链接、粘内容、选文件，也可以从剪贴板读。通用订阅、Clash YAML、sing-box JSON、单节点链接都能认，协议包括 vmess、vless、trojan、ss、hysteria2、tuic。解析都在手机本地做，不往外传。
-
-节点页按地区分组，带国旗。可以收藏、搜索、按协议筛、测延迟、自动选优。延迟是发 HTTPS 请求估的，不算准，看看就行。
-
-规则页能改分流规则，也能自己加。设置里有深浅主题、强调色、出口 IP、运行日志，还有导入导出。节点链接、Clash 配置、sing-box 配置都能导出，完整备份也能。
-
-底栏四个图标，页面可以左右滑。
 
 ## 目录
 
