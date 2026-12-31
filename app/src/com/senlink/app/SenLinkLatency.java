@@ -164,10 +164,11 @@ final class SenLinkLatency {
         if (entries.isEmpty()) return;
         // Direct TCP handshake probes run in parallel with the via-node
         // measurement (same timeout budget; the UI only waits
-        // timeoutMs+2s). TCP handshake result wins when it succeeds
-        // (same caliber as other clients, ~40ms); via-node is the
-        // fallback. UDP-only nodes (hy2/tuic) may have no TCP
-        // listener -- for those only the via-node path can succeed.
+        // timeoutMs+2s). Via-node result wins when it succeeds;
+        // TCP handshake is the fallback so a broken test URL or
+        // temporary core does not blank every node. UDP-only nodes
+        // (hy2/tuic) may have no TCP listener -- for those only
+        // the via-node path can succeed.
         ExecutorService tcpPool = Executors.newFixedThreadPool(
                 Math.min(entries.size(), MAX_BATCH));
         for (Entry e : entries) tcpPool.execute(() -> measureTcp(e));
@@ -180,8 +181,8 @@ final class SenLinkLatency {
         } catch (InterruptedException ignored) {}
         tcpPool.shutdownNow();
         for (Entry e : entries) {
-            if (e.tcpMs != null) reply(e.req, true, e.tcpMs, null);
-            else if (e.bestMs != null) reply(e.req, true, e.bestMs, null);
+            if (e.bestMs != null) reply(e.req, true, e.bestMs, null);
+            else if (e.tcpMs != null) reply(e.req, true, e.tcpMs, null);
             else reply(e.req, false, 0, e.error != null ? e.error : "timeout");
         }
     }
