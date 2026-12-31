@@ -193,7 +193,7 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
         options.setLogMaxLines(3000);
         options.setDebug(false);
         options.setCrashReportSource("SenLink");
-        options.setAppVersion("105");
+        options.setAppVersion("107");
         options.setAppMarketingVersion("1.0");
         options.setPlatformMetadata("{}");
         Libbox.setup(options);
@@ -202,6 +202,8 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
     }
 
     private void startStatusClient() {
+        try { if (commandClient != null) commandClient.disconnect(); } catch (Exception ignored) {}
+        commandClient = null;
         try {
             CommandClientOptions options = new CommandClientOptions();
             options.addCommand(Libbox.CommandStatus);

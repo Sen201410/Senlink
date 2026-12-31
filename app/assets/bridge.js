@@ -196,6 +196,11 @@
       rules.push({ rule_set: ["geosite-cn", "geoip-cn"], outbound: "direct" });
     }
 
+    // Local DNS must NOT be a plain UDP server routed via final=proxy:
+    // resolving the proxy node's own hostname then depends on the proxy
+    // itself (dead loop once the DNS cache expires -> connected, 0 traffic).
+    // type:"local" uses the platform LocalDNSTransport on the real network.
+    var localServer = { type: "local", tag: "local" };
     var dnsRemote = settings.dns || "https://dns.google/dns-query";
     var dnsHost = dnsRemote.replace(/^https?:\/\//, "").split("/")[0].split(":")[0];
     // NOTE: detour to the empty "direct" outbound is rejected by sing-box
@@ -209,7 +214,7 @@
       dns: {
         servers: [
           remoteServer,
-          { type: "udp", tag: "local", server: settings.directDns || "223.5.5.5" }
+          localServer
         ],
         rules: mode === "rule" ? [{ rule_set: ["geosite-cn"], server: "local" }] : [],
         final: mode === "direct" ? "local" : "remote",

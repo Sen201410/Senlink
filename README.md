@@ -6,8 +6,8 @@
 
 ## 下载
 
-- APK：`releases/SenLink-1.0.apk`（版本定版 1.0，内部 versionCode 105；arm64-v8a，minSdk 26 / targetSdk 34）
-- 说明：后续修 bug 不升显示版本号，仍为 1.0，仅内部 versionCode 递增以便覆盖升级。本包含订阅链接原生拉取（绕开 WebView 跨域，证书按系统校验）与局域网端口输入框布局修复。
+- APK：`releases/SenLink-1.0.apk`（版本定版 1.0，内部 versionCode 107；arm64-v8a，minSdk 26 / targetSdk 34）
+- 说明：后续修 bug 不升显示版本号，仍为 1.0，仅内部 versionCode 递增以便覆盖升级。本包含订阅链接原生拉取（绕开 WebView 跨域，证书按系统校验）、局域网端口输入框布局修复、本地 DNS 改走系统通道修复连接后流量不起表、模式切换上移至订阅卡上方、底栏改为纯图标。
 - 校验和：`releases/SHA256SUMS.txt`
 
 ## 功能（界面层）
