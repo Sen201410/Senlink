@@ -8,7 +8,7 @@ Releases 里下 senlink.apk，或者 `releases/senlink.apk`。
 
 arm64 only，安卓 8+。
 
-## 用
+## 使用
 
 贴订阅链接导入。Clash、sing-box、单节点都行。
 
