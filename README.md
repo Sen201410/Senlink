@@ -8,7 +8,7 @@
 
 Releases 里下 senlink.apk，或者 `releases/senlink.apk`。
 
-现在 1.0.1。能覆盖装。
+现在 1.1。能覆盖装。
 
 arm64 only，安卓 8+。
 

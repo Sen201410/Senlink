@@ -415,7 +415,7 @@ final class SenLinkLatency {
         String hostHeader = port == 80 ? host : host + ":" + port;
         String request = "GET " + testUrl + " HTTP/1.1\r\n"
                 + "Host: " + hostHeader + "\r\n"
-                + "User-Agent: SenLink/1.0.1\r\n"
+                + "User-Agent: SenLink/1.1\r\n"
                 + "Connection: close\r\n\r\n";
         long deadline = System.currentTimeMillis() + timeoutMs;
         try (Socket socket = new Socket()) {

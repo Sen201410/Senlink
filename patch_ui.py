@@ -36,9 +36,10 @@ rep(
     'catch(err){E(!1),se("连接失败"),Q("连接失败: "+(err&&err.message||err),"warn")}})()'
 )
 
-# 1b) version strings: export already carries 1.0.1 (about + side + badge)
+# 1b) version strings: export carries 1.0.1, bump to 1.1 (about + side + badge)
 assert js.count('children:"SenLink 1.0.1"') == 2, js.count('children:"SenLink 1.0.1"')
 assert js.count('className:"verbadge",children:"1.0.1"') == 1
+js = js.replace('children:"SenLink 1.0.1"', 'children:"SenLink 1.1"').replace('className:"verbadge",children:"1.0.1"', 'className:"verbadge",children:"1.1"')
 
 # 1c) link parser: keep host header / alpn / insecure / obfs-password
 rep('extra:{uuid:vr(c.username),security:p.security||"",network:p.type||"tcp",sni:p.sni||"",path:p.path||"",flow:p.flow||"",fp:p.fp||"",pbk:p.pbk||"",sid:p.sid||""}',
@@ -71,9 +72,11 @@ html = html[:m.start(1)] + new_b64 + html[m.end(1):]
 
 # 2b) plain-HTML update-check CURRENT overwrites .verbadge; keep it in sync
 assert html.count('var CURRENT = "1.0.1"') == 1, "CURRENT count"
+html = html.replace('var CURRENT = "1.0.1"', 'var CURRENT = "1.1"')
 
 # 2c) subscription fetch UA version
 assert html.count('SenLink/1.0.1 ') == 1, "UA version count"
+html = html.replace('SenLink/1.0.1 ', 'SenLink/1.1 ')
 
 # 3) inject bridge script before bundle script tag
 idx = html.find('<script src="data:application/javascript;base64,')
