@@ -131,6 +131,7 @@ final class SenLinkLatency {
         long timeoutMs;
         int port;
         volatile Long bestMs;
+        volatile Long tcpMs;
         volatile boolean done;
         volatile String error;
     }
@@ -161,9 +162,26 @@ final class SenLinkLatency {
             }
         }
         if (entries.isEmpty()) return;
+        // Direct TCP handshake probes run in parallel with the via-node
+        // measurement (same timeout budget; the UI only waits
+        // timeoutMs+2s). Via-node result wins when it succeeds; TCP is
+        // the fallback so a broken temporary core / hijacked test URL
+        // cannot blank every node. UDP-only nodes (hy2/tuic) may have no
+        // TCP listener -- for those only the via-node path can succeed.
+        ExecutorService tcpPool = Executors.newFixedThreadPool(
+                Math.min(entries.size(), MAX_BATCH));
+        for (Entry e : entries) tcpPool.execute(() -> measureTcp(e));
+        tcpPool.shutdown();
         measureEntries(entries);
+        try {
+            long maxTimeout = 0;
+            for (Entry e : entries) maxTimeout = Math.max(maxTimeout, e.timeoutMs);
+            tcpPool.awaitTermination(maxTimeout + 1000, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {}
+        tcpPool.shutdownNow();
         for (Entry e : entries) {
             if (e.bestMs != null) reply(e.req, true, e.bestMs, null);
+            else if (e.tcpMs != null) reply(e.req, true, e.tcpMs, null);
             else reply(e.req, false, 0, e.error != null ? e.error : "timeout");
         }
     }
@@ -306,6 +324,85 @@ final class SenLinkLatency {
             }
         }
         e.done = true;
+    }
+
+    /**
+     * Direct TCP handshake timing to the node server (tcping style).
+     * DNS is resolved first (untimed) through the underlying network so
+     * the probe bypasses the TUN; the socket is bound to that network
+     * and protected. Two attempts share the budget, smaller wins.
+     */
+    private static void measureTcp(Entry e) {
+        try {
+            String host = e.outbound.optString("server");
+            int port = e.outbound.optInt("server_port", 0);
+            if (host.isEmpty() || port <= 0) return;
+            Network network = underlyingNetwork();
+            InetAddress[] addrs = network != null
+                    ? network.getAllByName(host)
+                    : InetAddress.getAllByName(host);
+            InetAddress addr = null;
+            for (InetAddress a : addrs) {
+                if (!(a instanceof Inet6Address)) { addr = a; break; }
+            }
+            if (addr == null && addrs.length > 0) addr = addrs[0];
+            if (addr == null) return;
+            long deadline = System.currentTimeMillis() + e.timeoutMs;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining < 200) break;
+                long t0 = System.nanoTime();
+                try (Socket socket = new Socket()) {
+                    if (network != null) {
+                        try { network.bindSocket(socket); } catch (Exception ignored) {}
+                    }
+                    SenLinkVpnService.protectSocket(socket);
+                    socket.connect(new InetSocketAddress(addr, port), (int) remaining);
+                    long elapsed = Math.max(1,
+                            Math.round((System.nanoTime() - t0) / 1_000_000.0));
+                    if (e.tcpMs == null || elapsed < e.tcpMs) e.tcpMs = elapsed;
+                } catch (Exception ignored) {
+                    // refused/timeout: no fake number
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static Network underlyingNetwork() {
+        Network tracked = SenLinkVpnService.currentDefaultNetwork();
+        if (tracked != null) return tracked;
+        try {
+            ConnectivityManager cm =
+                    appContext.getSystemService(ConnectivityManager.class);
+            if (cm == null) return null;
+            Network active = cm.getActiveNetwork();
+            if (active != null) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                if (caps != null
+                        && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    return active;
+                }
+            }
+            Network best = null;
+            int bestScore = -1;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps == null
+                        || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                    continue;
+                }
+                int score = 0;
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) score += 4;
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) score += 3;
+                else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) score += 2;
+                else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) score += 1;
+                if (score > bestScore) { bestScore = score; best = n; }
+            }
+            return best;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /** Raw socket HTTP through the mixed inbound; avoids cleartext policy. */

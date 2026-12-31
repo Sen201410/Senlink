@@ -86,6 +86,12 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
         return s != null && s.protect(fd);
     }
 
+    /** Protect a Java socket from the TUN (direct TCP latency probes). */
+    static boolean protectSocket(java.net.Socket socket) {
+        SenLinkVpnService s = instance;
+        return s != null && s.protect(socket);
+    }
+
     /** Underlying (non-VPN) default network tracked by the callback. */
     static Network currentDefaultNetwork() {
         SenLinkVpnService s = instance;
@@ -213,7 +219,7 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
         options.setLogMaxLines(3000);
         options.setDebug(false);
         options.setCrashReportSource("SenLink");
-        options.setAppVersion("114");
+        options.setAppVersion("115");
         options.setAppMarketingVersion("1.0.1");
         options.setPlatformMetadata("{}");
         Libbox.setup(options);
