@@ -1,7 +1,5 @@
 # SenLink
 
-界面就一个 HTML，套 WebView。内核 sing-box。
-
 ## 下载
 
 Releases 里下 senlink.apk，或者 `releases/senlink.apk`。
