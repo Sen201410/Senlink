@@ -143,28 +143,33 @@
   // fail immediately instead of reporting a fake number.
   (function () {
     var raw = window.SenLinkNative;
-    if (!raw || typeof raw.measureLatency !== "function" || typeof Proxy !== "function") return;
-    window.SenLinkNative = new Proxy(raw, {
-      get: function (target, prop) {
-        if (prop === "measureLatency") {
-          return function (reqJson, callbackId) {
-            try {
-              var req = JSON.parse(reqJson);
-              req.outbound = window.__senlinkOutbound(req.node || {});
-              delete req.node;
-              target.measureLatency(JSON.stringify(req), callbackId);
-            } catch (e) {
-              if (window.__senlinkLatencyResult) {
-                window.__senlinkLatencyResult(callbackId,
-                  JSON.stringify({ ok: false, error: "unsupported" }));
-              }
-            }
-          };
-        }
-        var v = target[prop];
-        return typeof v === "function" ? v.bind(target) : v;
+    // Do not Proxy-wrap the Java bridge object, and do not gate on
+    // typeof === "function": host-object methods are not plain JS
+    // functions on every WebView. A plain wrapper with real JS
+    // functions also satisfies the UI's typeof check in nativeMethod().
+    if (!raw || raw.measureLatency == null) return;
+    var wrapped = {};
+    ["setTheme", "isSystemLight", "saveState", "loadState", "clearState",
+     "getSystemTheme", "startVpn", "stopVpn", "fetchUrl", "saveBase64"
+    ].forEach(function (name) {
+      if (raw[name] != null) {
+        wrapped[name] = function () { return raw[name].apply(raw, arguments); };
       }
     });
+    wrapped.measureLatency = function (reqJson, callbackId) {
+      try {
+        var req = JSON.parse(reqJson);
+        req.outbound = window.__senlinkOutbound(req.node || {});
+        delete req.node;
+        raw.measureLatency(JSON.stringify(req), callbackId);
+      } catch (e) {
+        if (window.__senlinkLatencyResult) {
+          window.__senlinkLatencyResult(callbackId,
+            JSON.stringify({ ok: false, error: "unsupported" }));
+        }
+      }
+    };
+    window.SenLinkNative = wrapped;
   })();
 
   function applySettings(out, settings) {

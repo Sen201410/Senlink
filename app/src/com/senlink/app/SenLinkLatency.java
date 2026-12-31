@@ -132,6 +132,7 @@ final class SenLinkLatency {
         int port;
         volatile Long bestMs;
         volatile boolean done;
+        volatile String error;
     }
 
     private static void runBatch(List<Req> batch) {
@@ -160,7 +161,19 @@ final class SenLinkLatency {
             }
         }
         if (entries.isEmpty()) return;
+        measureEntries(entries);
+        for (Entry e : entries) {
+            if (e.bestMs != null) reply(e.req, true, e.bestMs, null);
+            else reply(e.req, false, 0, e.error != null ? e.error : "timeout");
+        }
+    }
 
+    /**
+     * One temporary core for the whole list. If the core refuses to start
+     * (one node's outbound is invalid), bisect so a single bad node cannot
+     * fail the other nine in the wave.
+     */
+    private static void measureEntries(List<Entry> entries) {
         CommandServer server = null;
         try {
             String config = buildConfig(entries);
@@ -169,6 +182,7 @@ final class SenLinkLatency {
             // No server.start(): that listens on command.sock and would
             // steal it from the running VPN core.
             server.startOrReloadService(config, new OverrideOptions());
+            waitInbounds(entries);
 
             ExecutorService pool = Executors.newFixedThreadPool(
                     Math.min(entries.size(), MAX_BATCH));
@@ -180,16 +194,52 @@ final class SenLinkLatency {
             pool.shutdownNow();
         } catch (Throwable t) {
             Log.w(TAG, "batch failed: " + t.getClass().getSimpleName());
+            if (entries.size() > 1) {
+                int mid = entries.size() / 2;
+                measureEntries(new ArrayList<>(entries.subList(0, mid)));
+                measureEntries(new ArrayList<>(entries.subList(mid, entries.size())));
+            } else {
+                entries.get(0).error = "unsupported";
+                logToUi("延迟测速启动失败: " + safeMessage(t));
+            }
         } finally {
             if (server != null) {
                 try { server.closeService(); } catch (Throwable ignored) {}
                 try { server.close(); } catch (Throwable ignored) {}
             }
         }
+    }
+
+    /** Inbounds may lag core start; probe (untimed) until they accept. */
+    private static void waitInbounds(List<Entry> entries) {
+        long deadline = System.currentTimeMillis() + 1500;
         for (Entry e : entries) {
-            if (e.bestMs != null) reply(e.req, true, e.bestMs, null);
-            else reply(e.req, false, 0, "timeout");
+            while (System.currentTimeMillis() < deadline) {
+                try (Socket s = new Socket()) {
+                    s.connect(new InetSocketAddress("127.0.0.1", e.port), 200);
+                    break;
+                } catch (Exception ex) {
+                    try { Thread.sleep(30); } catch (InterruptedException ie) { return; }
+                }
+            }
         }
+    }
+
+    private static String safeMessage(Throwable t) {
+        String m = t.getMessage();
+        if (m == null || m.isEmpty()) m = t.getClass().getSimpleName();
+        // Never surface config/credentials; kernel errors name the field only.
+        return m.length() > 200 ? m.substring(0, 200) : m;
+    }
+
+    private static void logToUi(String message) {
+        try {
+            JSONObject ev = new JSONObject();
+            ev.put("type", "log");
+            ev.put("message", message);
+            ev.put("level", "warn");
+            MainActivity.sendNativeEvent(ev.toString());
+        } catch (Exception ignored) {}
     }
 
     private static String buildConfig(List<Entry> entries) throws Exception {
@@ -347,17 +397,39 @@ final class SenLinkLatency {
         }
 
         private Network defaultNetwork() {
+            // The main VPN core tracks the real underlying network via a
+            // NOT_VPN callback; reuse it. Picking the first NOT_VPN network
+            // from getAllNetworks() can land on cellular while Wi-Fi is the
+            // actual default (both radios up), and then interface binding +
+            // local DNS go out the wrong radio and every node times out.
+            Network tracked = SenLinkVpnService.currentDefaultNetwork();
+            if (tracked != null) return tracked;
             ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
             if (cm == null) return null;
-            for (Network n : cm.getAllNetworks()) {
-                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
-                if (caps != null
-                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
-                    return n;
+            Network active = cm.getActiveNetwork();
+            if (active != null) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    return active;
                 }
             }
-            return null;
+            Network best = null;
+            int bestScore = -1;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps == null
+                        || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                    continue;
+                }
+                int score = 0;
+                if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) score += 4;
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) score += 3;
+                else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) score += 2;
+                else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) score += 1;
+                if (score > bestScore) { bestScore = score; best = n; }
+            }
+            return best;
         }
 
         public void startDefaultInterfaceMonitor(InterfaceUpdateListener l) {
@@ -506,7 +578,7 @@ final class SenLinkLatency {
                                 latch.countDown();
                             }
                         });
-                    if (!latch.await(10, TimeUnit.SECONDS)) c.errorCode(2);
+                    if (!latch.await(5, TimeUnit.SECONDS)) c.errorCode(2);
                 }
 
                 public void lookup(final ExchangeContext c, String networkName,
@@ -549,7 +621,7 @@ final class SenLinkLatency {
                                 DnsResolver.FLAG_NO_RETRY, Runnable::run,
                                 new CancellationSignal(), callback);
                         }
-                        if (!latch.await(10, TimeUnit.SECONDS)) c.errorCode(2);
+                        if (!latch.await(5, TimeUnit.SECONDS)) c.errorCode(2);
                     } else {
                         InetAddress[] all = network.getAllByName(domain);
                         StringBuilder sb = new StringBuilder();

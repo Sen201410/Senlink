@@ -85,6 +85,12 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
         SenLinkVpnService s = instance;
         return s != null && s.protect(fd);
     }
+
+    /** Underlying (non-VPN) default network tracked by the callback. */
+    static Network currentDefaultNetwork() {
+        SenLinkVpnService s = instance;
+        return s != null ? s.defaultNetwork : null;
+    }
     private CommandServer commandServer;
     private CommandClient commandClient;
     private ParcelFileDescriptor tunFd;
@@ -207,7 +213,7 @@ public class SenLinkVpnService extends VpnService implements PlatformInterface, 
         options.setLogMaxLines(3000);
         options.setDebug(false);
         options.setCrashReportSource("SenLink");
-        options.setAppVersion("111");
+        options.setAppVersion("112");
         options.setAppMarketingVersion("1.0.1");
         options.setPlatformMetadata("{}");
         Libbox.setup(options);
