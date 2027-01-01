@@ -160,7 +160,7 @@
       try {
         var req = JSON.parse(reqJson);
         req.outbound = window.__senlinkOutbound(req.node || {});
-        delete req.node;
+        /* keep node: native TCP timing falls back to host/port */
         raw.measureLatency(JSON.stringify(req), callbackId);
       } catch (e) {
         if (window.__senlinkLatencyResult) {
