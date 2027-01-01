@@ -95,7 +95,15 @@ final class SenLinkLatency {
         synchronized (SenLinkLatency.class) {
             if (!workerStarted) {
                 workerStarted = true;
-                new Thread(SenLinkLatency::workerLoop, "senlink-latency").start();
+                // Parallel batch workers: a serial queue made later waves
+                // wait out earlier batches and blow the UI's per-request
+                // timeout (timeoutMs+2s) before measurement even started.
+                for (int i = 0; i < 3; i++) {
+                    Thread t = new Thread(SenLinkLatency::workerLoop,
+                            "senlink-latency-" + i);
+                    t.setDaemon(true);
+                    t.start();
+                }
             }
         }
     }
@@ -133,7 +141,10 @@ final class SenLinkLatency {
         volatile Long bestMs;
         volatile Long tcpMs;
         volatile boolean done;
+        volatile boolean tcpDone;
+        volatile boolean replied;
         volatile String error;
+        long deadlineAt;
     }
 
     private static void runBatch(List<Req> batch) {
@@ -169,22 +180,44 @@ final class SenLinkLatency {
         // temporary core does not blank every node. UDP-only nodes
         // (hy2/tuic) may have no TCP listener -- for those only
         // the via-node path can succeed.
+        long batchStart = System.currentTimeMillis();
+        for (Entry e : entries) e.deadlineAt = batchStart + e.timeoutMs;
         ExecutorService tcpPool = Executors.newFixedThreadPool(
                 Math.min(entries.size(), MAX_BATCH));
         for (Entry e : entries) tcpPool.execute(() -> measureTcp(e));
         tcpPool.shutdown();
-        measureEntries(entries);
-        try {
-            long maxTimeout = 0;
-            for (Entry e : entries) maxTimeout = Math.max(maxTimeout, e.timeoutMs);
-            tcpPool.awaitTermination(maxTimeout + 1000, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ignored) {}
-        tcpPool.shutdownNow();
-        for (Entry e : entries) {
-            if (e.bestMs != null) reply(e.req, true, e.bestMs, null);
-            else if (e.tcpMs != null) reply(e.req, true, e.tcpMs, null);
-            else reply(e.req, false, 0, e.error != null ? e.error : "timeout");
+        // Via-node measurement in its own thread: core start can block
+        // (DNS/interface), and a blocked core must not hold replies --
+        // that was the all-timeout bug: TCP results sat ready while the
+        // reply waited for the via-node path past the UI's budget.
+        Thread via = new Thread(() -> measureEntries(entries), "senlink-latency-via");
+        via.setDaemon(true);
+        via.start();
+        // Hard deadline per entry. Reply as soon as the via-node result
+        // lands; if only TCP landed, give via-node a short grace, then
+        // reply TCP instead of holding it hostage until timeout.
+        while (true) {
+            boolean allReplied = true;
+            long now = System.currentTimeMillis();
+            for (Entry e : entries) {
+                if (e.replied) continue;
+                boolean graceOver = now - batchStart > 1600;
+                if (e.bestMs != null && e.done) {
+                    replyEntry(e, e.bestMs);
+                } else if (e.done && e.tcpDone) {
+                    replyEntry(e, e.bestMs != null ? e.bestMs : e.tcpMs);
+                } else if (e.tcpMs != null && graceOver) {
+                    replyEntry(e, e.tcpMs);
+                } else if (now >= e.deadlineAt) {
+                    replyEntry(e, e.bestMs != null ? e.bestMs : e.tcpMs);
+                } else {
+                    allReplied = false;
+                }
+            }
+            if (allReplied) break;
+            try { Thread.sleep(40); } catch (InterruptedException ie) { break; }
         }
+        tcpPool.shutdownNow();
     }
 
     /**
@@ -209,7 +242,7 @@ final class SenLinkLatency {
             pool.shutdown();
             long maxTimeout = 0;
             for (Entry e : entries) maxTimeout = Math.max(maxTimeout, e.timeoutMs);
-            pool.awaitTermination(maxTimeout + 3000, TimeUnit.MILLISECONDS);
+            pool.awaitTermination(maxTimeout + 500, TimeUnit.MILLISECONDS);
             pool.shutdownNow();
         } catch (Throwable t) {
             Log.w(TAG, "batch failed: " + t.getClass().getSimpleName());
@@ -231,7 +264,7 @@ final class SenLinkLatency {
 
     /** Inbounds may lag core start; probe (untimed) until they accept. */
     private static void waitInbounds(List<Entry> entries) {
-        long deadline = System.currentTimeMillis() + 1500;
+        long deadline = System.currentTimeMillis() + 800;
         for (Entry e : entries) {
             while (System.currentTimeMillis() < deadline) {
                 try (Socket s = new Socket()) {
@@ -308,7 +341,8 @@ final class SenLinkLatency {
     }
 
     private static void measure(Entry e) {
-        long deadline = System.currentTimeMillis() + e.timeoutMs;
+        long deadline = e.deadlineAt > 0 ? e.deadlineAt
+                : System.currentTimeMillis() + e.timeoutMs;
         for (int attempt = 0; attempt < 2; attempt++) {
             long remaining = deadline - System.currentTimeMillis();
             if (remaining < 200) break;
@@ -348,7 +382,8 @@ final class SenLinkLatency {
             }
             if (addr == null && addrs.length > 0) addr = addrs[0];
             if (addr == null) return;
-            long deadline = System.currentTimeMillis() + e.timeoutMs;
+            long deadline = e.deadlineAt > 0 ? e.deadlineAt
+                    : System.currentTimeMillis() + e.timeoutMs;
             for (int attempt = 0; attempt < 2; attempt++) {
                 long remaining = deadline - System.currentTimeMillis();
                 if (remaining < 200) break;
@@ -366,7 +401,10 @@ final class SenLinkLatency {
                     // refused/timeout: no fake number
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        } finally {
+            e.tcpDone = true;
+        }
     }
 
     private static Network underlyingNetwork() {
@@ -446,6 +484,13 @@ final class SenLinkLatency {
             if (parts.length < 2) throw new java.io.IOException("bad response");
             return Integer.parseInt(parts[1]);
         }
+    }
+
+    private static void replyEntry(Entry e, Long ms) {
+        if (e.replied) return;
+        e.replied = true;
+        if (ms != null) reply(e.req, true, ms, null);
+        else reply(e.req, false, 0, e.error != null ? e.error : "timeout");
     }
 
     private static void reply(Req r, boolean ok, long latency, String error) {
